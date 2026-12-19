@@ -19,9 +19,18 @@ jobs:
       run:
         shell: cmd
     env:
-      _CL_: /arch:${{ matrix.isa }}
+      _CL_: /arch:${{ matrix.isa }} /Os
+      PROJECT_REPOSITORY: notepad-plus-plus/notepad-plus-plus
+      PROJECT_VERSION: v8.1.9.3
+      PROJECT_PATH: notepad++
+      PROJECT_BIN: notepad++
 
     steps:
+      - name: Enable long paths
+        run: |
+          git config --system core.longpaths true || exit /b 1
+          reg add HKLM\SYSTEM\CurrentControlSet\Control\FileSystem /v LongPathsEnabled /t REG_DWORD /d 1 /f
+
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v3
         with:
@@ -33,37 +42,45 @@ jobs:
           version: 10.0.19041.0
 
       - name: Set up MSVC
-        uses: emmettlu/setup-msvc@v2
+        uses: emmettlu/setup-msvc@v3
         with:
           version: 143
+          prefer-size: true
 
-      - name: Checkout target
+      - name: Check out ${{ env.PROJECT_PATH }}
         uses: actions/checkout@v6
         with:
-          repository: notepad-plus-plus/notepad-plus-plus
-          ref: refs/tags/v8.1.9.3
-          path: notepad++
+          repository: ${{ env.PROJECT_REPOSITORY }}
+          ref: refs/tags/${{ env.PROJECT_VERSION }}
+          path: ${{ env.PROJECT_PATH }}
 
       - name: Build
-        working-directory: notepad++/PowerEditor/visual.net
+        working-directory: ${{ env.PROJECT_PATH }}/PowerEditor/visual.net
         run: |
           set "_CL_=%_CL_% /wd4100"
           msbuild notepadPlus.sln ^
             /p:Platform=x64 ^
+            /p:CLToolPath="%FILTERED_TOOLS%\x64" ^
             /p:PlatformToolset=%PlatformToolset% ^
             /p:VCToolsVersion=%VCToolsVersion% ^
             /p:VCToolsInstallDir=%VCToolsInstallDir% ^
             /p:WindowsTargetPlatformVersion=%UCRTVersion% ^
             /p:WholeProgramOptimization=true ^
-            /p:Optimization=MinSpace ^
+            /p:FavorSizeOrSpeed=Size ^
             /p:FunctionLevelLinking=true ^
             /p:Configuration=Release
 
+      - name: Verify binaries
+        uses: emmettlu/setup-msvc/verify@v3
+        with:
+          files: |
+            ${{ env.PROJECT_PATH }}/PowerEditor/bin64/notepad++.exe
+
       - name: Upload artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           if-no-files-found: error
-          name: notepad++-${{ matrix.isa }}
+          name: ${{ env.PROJECT_BIN }}_${{ runner.os }}-${{ matrix.isa }}
           path: |
-            notepad++/PowerEditor/bin64/*.exe
-            notepad++/PowerEditor/bin64/*.dll
+            ${{ env.PROJECT_PATH }}/PowerEditor/bin64/*.exe
+            ${{ env.PROJECT_PATH }}/PowerEditor/bin64/*.dll
